@@ -42,7 +42,7 @@
 
 官方说明原图：
 
-![同济大学绩点计算方式说明](./同济大学绩点计算方式说明.jpg)
+![同济大学绩点计算方式说明](./tongji-gpa-rules.jpg)
 
 ## 计算公式
 
@@ -107,7 +107,7 @@ python -m PyInstaller --onefile --windowed --name "同济绩点计算器" main.p
 ├── gpa_core.py                  # 计算与学期持久化
 ├── build.bat                    # Windows 一键打包
 ├── requirements.txt             # 打包依赖（PyInstaller）
-├── 同济大学绩点计算方式说明.jpg  # 官方计算规则说明图
+├── tongji-gpa-rules.jpg         # 官方计算规则说明图
 ├── LICENSE                      # MIT
 └── README.md
 ```
