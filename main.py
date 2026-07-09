@@ -1,5 +1,6 @@
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
+from typing import Optional
 
 from gpa_core import GPA_WARNING_THRESHOLD, GRADES, MAX_SEMESTERS, SemesterManager
 
@@ -209,10 +210,15 @@ class GpaApp:
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.tree.bind("<<TreeviewSelect>>", self._on_course_selected)
+        self.tree.bind("<Double-1>", self._on_course_double_click)
 
         btn_frame = ttk.Frame(list_frame)
         btn_frame.pack(fill=tk.X, pady=(8, 0))
-        ttk.Button(btn_frame, text="删除选中", command=self._remove_course).pack(side=tk.LEFT, padx=(0, 8))
+        self.edit_btn = ttk.Button(btn_frame, text="修改选中", command=self._edit_course, state=tk.DISABLED)
+        self.edit_btn.pack(side=tk.LEFT, padx=(0, 8))
+        self.delete_btn = ttk.Button(btn_frame, text="删除该科目", command=self._remove_course, state=tk.DISABLED)
+        self.delete_btn.pack(side=tk.LEFT, padx=(0, 8))
         ttk.Button(btn_frame, text="清空科目", command=self._clear_courses).pack(side=tk.LEFT)
 
         self._refresh_semester_combo()
@@ -434,18 +440,138 @@ class GpaApp:
         except ValueError as exc:
             messagebox.showerror("输入错误", str(exc))
 
+    def _selected_course_index(self) -> Optional[int]:
+        selected = self.tree.selection()
+        if not selected:
+            return None
+        return self.tree.index(selected[0])
+
+    def _on_course_selected(self, _event=None):
+        has_selection = bool(self.tree.selection())
+        state = tk.NORMAL if has_selection else tk.DISABLED
+        self.edit_btn.config(state=state)
+        self.delete_btn.config(state=state)
+
+    def _on_course_double_click(self, _event=None):
+        if self.tree.selection():
+            self._edit_course()
+
+    def _edit_course(self):
+        semester = self.manager.current
+        if not semester:
+            return
+        index = self._selected_course_index()
+        if index is None:
+            messagebox.showwarning("提示", "请先选择要修改的科目")
+            return
+        course = semester.calc.courses[index]
+        self._open_edit_dialog(index, course)
+
+    def _open_edit_dialog(self, index: int, course: dict):
+        dialog = tk.Toplevel(self.root)
+        dialog.title(f"编辑科目 #{index + 1}")
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+        dialog.grab_set()
+
+        frame = ttk.Frame(dialog, padding=12)
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(frame, text="学分：").grid(row=0, column=0, sticky=tk.W, pady=4)
+        credits_var = tk.StringVar(value=str(course["credits"]))
+        ttk.Entry(frame, textvariable=credits_var, width=12).grid(
+            row=0, column=1, sticky=tk.W, padx=(4, 0), pady=4
+        )
+
+        grade_var = None
+        best_var = None
+        worst_var = None
+
+        if course["mode"] == "single":
+            ttk.Label(frame, text="预估成绩：").grid(row=1, column=0, sticky=tk.W, pady=4)
+            grade_var = tk.StringVar(value=course["grade"])
+            ttk.Combobox(
+                frame, textvariable=grade_var, values=GRADES, state="readonly", width=10
+            ).grid(row=1, column=1, sticky=tk.W, padx=(4, 0), pady=4)
+        else:
+            ttk.Label(frame, text="最好打算：").grid(row=1, column=0, sticky=tk.W, pady=4)
+            best_var = tk.StringVar(value=course["grade_best"])
+            ttk.Combobox(
+                frame, textvariable=best_var, values=GRADES, state="readonly", width=10
+            ).grid(row=1, column=1, sticky=tk.W, padx=(4, 0), pady=4)
+
+            ttk.Label(frame, text="最坏打算：").grid(row=2, column=0, sticky=tk.W, pady=4)
+            worst_var = tk.StringVar(value=course["grade_worst"])
+            ttk.Combobox(
+                frame, textvariable=worst_var, values=GRADES, state="readonly", width=10
+            ).grid(row=2, column=1, sticky=tk.W, padx=(4, 0), pady=4)
+
+        def save():
+            try:
+                credits = self._parse_float(credits_var.get(), "学分")
+                if course["mode"] == "single":
+                    self.manager.current.calc.update_course(
+                        index, credits, grade=grade_var.get()
+                    )
+                else:
+                    self.manager.current.calc.update_course(
+                        index,
+                        credits,
+                        grade_best=best_var.get(),
+                        grade_worst=worst_var.get(),
+                    )
+                self.manager.save()
+                self._refresh_display()
+                dialog.destroy()
+            except ValueError as exc:
+                messagebox.showerror("输入错误", str(exc), parent=dialog)
+
+        def delete_course():
+            grade_text = self.manager.course_display_grade(course)
+            if not messagebox.askyesno(
+                "删除该科目",
+                f"确定删除第 {index + 1} 门课？\n学分 {course['credits']:g}，成绩 {grade_text}",
+                parent=dialog,
+            ):
+                return
+            self.manager.current.calc.remove_course(index)
+            self.manager.save()
+            self._refresh_display()
+            self._on_course_selected()
+            dialog.destroy()
+
+        btn_row = ttk.Frame(frame)
+        btn_row.grid(row=3, column=0, columnspan=2, pady=(12, 0))
+        ttk.Button(btn_row, text="保存修改", command=save).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(btn_row, text="删除该科目", command=delete_course).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(btn_row, text="取消", command=dialog.destroy).pack(side=tk.LEFT)
+
+        dialog.update_idletasks()
+        w, h = dialog.winfo_reqwidth(), dialog.winfo_reqheight()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - w) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - h) // 2
+        dialog.geometry(f"+{x}+{y}")
+        dialog.wait_window()
+
     def _remove_course(self):
         semester = self.manager.current
         if not semester:
             return
-        selected = self.tree.selection()
-        if not selected:
+        index = self._selected_course_index()
+        if index is None:
             messagebox.showwarning("提示", "请先选择要删除的科目")
             return
-        index = self.tree.index(selected[0])
+        course = semester.calc.courses[index]
+        grade_text = self.manager.course_display_grade(course)
+        if not messagebox.askyesno(
+            "删除该科目",
+            f"确定删除第 {index + 1} 门课？\n学分 {course['credits']:g}，成绩 {grade_text}",
+        ):
+            return
         semester.calc.remove_course(index)
         self.manager.save()
         self._refresh_display()
+        self._on_course_selected()
 
     def _clear_courses(self):
         semester = self.manager.current
@@ -455,6 +581,7 @@ class GpaApp:
             semester.calc.clear_courses()
             self.manager.save()
             self._refresh_display()
+            self._on_course_selected()
 
     def _clear_all(self):
         semester = self.manager.current

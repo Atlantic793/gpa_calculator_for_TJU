@@ -127,6 +127,35 @@ class GpaCalculator:
             raise IndexError("科目索引无效")
         self.courses.pop(index)
 
+    def update_course(
+        self,
+        index: int,
+        credits: float,
+        grade: Optional[str] = None,
+        grade_best: Optional[str] = None,
+        grade_worst: Optional[str] = None,
+    ) -> None:
+        if index < 0 or index >= len(self.courses):
+            raise IndexError("科目索引无效")
+        if credits <= 0:
+            raise ValueError("学分必须为正数")
+
+        course = self.courses[index]
+        if course["mode"] == "single":
+            if grade is None or grade not in GRADE_PERCENT:
+                raise ValueError("请选择有效成绩")
+            course["credits"] = credits
+            course["grade"] = grade
+        else:
+            if grade_best is None or grade_worst is None:
+                raise ValueError("请选择最好与最坏预估成绩")
+            if grade_best not in GRADE_PERCENT or grade_worst not in GRADE_PERCENT:
+                raise ValueError("无效成绩")
+            validate_grade_range(grade_best, grade_worst)
+            course["credits"] = credits
+            course["grade_best"] = grade_best
+            course["grade_worst"] = grade_worst
+
     def clear_courses(self) -> None:
         self.courses.clear()
 
